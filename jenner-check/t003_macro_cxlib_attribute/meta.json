@@ -1,0 +1,7 @@
+{
+  "bundle": "t003_macro_cxlib_attribute",
+  "source_file": "macros/cxlib_attribute_set.sas, macros/cxlib_attribute.sas",
+  "source_blob_sha": "acf43ad5a52333b309b7a7568fc683aa430633f2",
+  "source_commit": "9ff46a177ca4af85bd4473c068e6e4a13400d5d7",
+  "notes": "cxlib_attribute_set and cxlib_attribute with their debug/throw helpers; autoexec assigns the _cxlib_/_cxwrk_ libraries and creates the attr table that cxlib_init would create; caller sets, overwrites and reads an attribute"
+}

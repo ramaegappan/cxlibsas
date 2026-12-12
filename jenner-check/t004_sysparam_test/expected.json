@@ -1,0 +1,20 @@
+{
+  "_captured_at": "2026-12-12T15:16:41.789981Z",
+  "_captured_run_id": "r_d50b50d9e3124c00a5ebaeb04356df13",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: STYLE 'styles.custom' has been saved to: SASUSER.TEMPLAT",
+    "NOTE: PROCEDURE TEMPLATE used (Total process time):",
+    "NOTE: DATA statement used (Total process time):",
+    "STUDYID=ABC001 REPORTID=R1 SUBJECTIDS=11223344 OUTPUTDIR=. OUTPUTFILE=ABC001_11223344(test).pdf"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

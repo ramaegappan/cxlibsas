@@ -1,0 +1,100 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* -----------------------------------------------------------------------
+5          Macro   :    cxlib_options
+6          Version :    $version$
+7          Author  :    Magnus Mengelbier, Limelogic AB
+8          Project :    https://github.com/limelogic/cxlibsas
+9          -----------------------------------------------------------------------
+10         Description
+11
+12         Utility macro to enable or disable cxLib options
+13
+14         -----------------------------------------------------------------------
+15         Parameters
+16
+17           options     List of options to enable or disable. An option name
+18                       with a leading dash/minus implies option is disabled
+19
+20         -----------------------------------------------------------------------
+21         License
+22
+23         GNU Public License v3
+24         ----------------------------------------------------------------------- */
+25
+26
+27         %macro cxlib_options( options = ) ;
+28
+29
+30             %if ( %sysmexecdepth = 1 ) or ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) > 0 ) %then %do;
+31                 %put %str(NO)TE:  Macro cxlib_options ;
+32                 %put %str(NO)TE:  Version $version$ ;
+33             %end;
+34
+35             %global CXLIB_OPTIONS ;
+36
+37
+38             data _null_ ;
+39
+40                 length opt $ 256 opt_enabled opt_disabled opt_string cxlib_opt  $ 4096 ;
+41
+42                 param = compbl(strip( symget('options') ));
+43
+44                 * --  split options into enabled and disabled  -- ;
+45                 i = 1 ;
+46                 opt = scan( param, i, " " );
+47
+48                 do while ( not missing( opt ) );
+49
+50                     select ( substr( strip(opt), 1, 1 ) );
+51                         when( '-' )   call catx( " ", opt_disabled, upcase( compress( opt, ' -' ) ) );
+52                         otherwise     call catx( " ", opt_enabled, upcase( compress( opt, ' +' ) ) );
+53                     end;
+54
+55                     i = i + 1 ;
+56                     opt = scan( param, i, " " );
+57                 end;
+58
+59                 * --  get current options and those that will be enabled from macro parameter options  -- ;
+60                 opt_string = upcase( catx( " ", compbl(strip( symget('CXLIB_OPTIONS') )), opt_enabled ) );
+61
+62
+63                 * --  process options -- ;
+64                 call missing( cxlib_opt );
+65
+66                 i = 1 ;
+67                 opt = scan( opt_string, i, " " );
+68
+69                 do while ( not missing( opt ) );
+70
+71                     if ( indexw( cxlib_opt, opt, " " ) = 0 ) and
+72                        ( indexw( opt_disabled, opt, " " ) = 0 ) then
+73                        call catx( " ", cxlib_opt, opt );
+74
+75                     i = i + 1 ;
+76                     opt = scan( opt_string, i, " " );
+77                 end;
+78
+79                 * --  update CXLIB_OPTIONS  -- ;
+80                 call symput( 'CXLIB_OPTIONS', strip(cxlib_opt) );
+81
+82             run;
+83
+84
+85         %mend;
+86
+87         %global CXLIB_OPTIONS;
+88         %let CXLIB_OPTIONS = DEBUG TRACE;
+89         %cxlib_options( options = VERBOSE -TRACE +strict );
+NOTE:  Macro cxlib_options
+NOTE:  Version $version$
+
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+90         %put CXLIB_OPTIONS=&CXLIB_OPTIONS;
+CXLIB_OPTIONS=DEBUG VERBOSE STRICT

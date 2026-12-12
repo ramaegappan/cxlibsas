@@ -1,0 +1,18 @@
+{
+  "_captured_at": "2026-12-12T15:16:41.789981Z",
+  "_captured_run_id": "r_505566dc8ec94b73bb77f0117e33f5d4",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "WARNING: Warning occurred in macro RUN_STEP (CODE=4)",
+    "SYSCC=4 SYSMSG=Warning occurred in macro RUN_STEP"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

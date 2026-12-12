@@ -1,0 +1,605 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* libraries and attribute store that cxlib_init would otherwise set up */
+5          %global CXLIB_OPTIONS;
+6          %let CXLIB_OPTIONS = ;
+7          libname _cxlib_ "%sysfunc(pathname(work))";
+NOTE: Library _CXLIB_ assigned path=/tmp/work/r_170f047000a84bc18ad7cd144f89dbd0/work/ebc8fecd-5121-406c-bcb5-a9eaf211c913.
+8          libname _cxwrk_ "%sysfunc(pathname(work))";
+NOTE: Library _CXWRK_ assigned path=/tmp/work/r_170f047000a84bc18ad7cd144f89dbd0/work/ebc8fecd-5121-406c-bcb5-a9eaf211c913.
+9          proc sql noprint;
+10             create table _cxlib_.attr (
+11                 name         char(256),
+12                 value        char(1024)
+13             );
+14         quit;
+NOTE: Table _CXLIB_.ATTR created with 2 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+15
+16         /* -----------------------------------------------------------------------
+17         Macro   :    cxlib_debug_details
+18         Version :    $version$
+19         Author  :    Magnus Mengelbier, Limelogic AB
+20         Project :    https://github.com/limelogic/cxlibsas
+21         -----------------------------------------------------------------------
+22         Description
+23
+24         Convenience macro to provide a simple debug details view
+25
+26         -----------------------------------------------------------------------
+27         Parameters
+28
+29         subject
+30             Simple subject line to provide some form of context
+31
+32         select
+33             Space delimited list of macro variables to include. Empty includes
+34             all local variables
+35
+36         print
+37             Force printing debug details in the log
+38
+39         -----------------------------------------------------------------------
+40         License
+41
+42         GNU Public License v3
+43         ----------------------------------------------------------------------- */
+44
+45
+46         %macro cxlib_debug_details( subject = , select = , print = N );
+47
+48             %global CXLIB_OPTIONS ;
+49
+50             %local cxdebug_caller
+51                    cxdebug_linelength;
+52
+53             %* ---  determine message level  --- ;
+54             %if ( %sysmexecdepth = 1 ) or
+55                   ( ( %upcase(&print) = N ) and ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) = 0 ) )  %then %do;
+56                 %*  nothing to do ... ;
+57                 %goto macro_exit;
+58             %end;
+59
+60
+61             %* ---  determine name of calling macro (our scope)  --- ;
+62             %let cxdebug_caller = %sysmexecname( %eval( %sysmexecdepth - 1 ) ) ;
+63
+64
+65             %* --- get the log line length  --- ;
+66             %let cxdebug_linelength = %sysfunc(getoption(linesize));
+67
+68             data _null_ ;
+69                 set sashelp.vmacro  end = eof;
+70                 where ( upcase(strip(scope)) = strip(upcase(symget('cxdebug_caller')))
+71             %if ( &select ^= %str() ) %then %do;
+72                         and
+73                         ( indexw( strip(compbl(upcase(symget('select')))), upcase(strip(name)), " " ) > 0 )
+74             %end;
+75                 );
+76
+77                 length str_raw $ 1024 str $ &cxdebug_linelength ;
+78
+79                 max_length = input( symget('cxdebug_linelength'), 8. ) ;
+80
+81                 if ( _n_ = 1 ) then do ;
+82                     str = substr( catx( "  ", "(DEBUG) ---", "Debug details", repeat( "-", 200) ), 1, max_length);
+83                     put " " /
+84                         str /
+85             %if ( &subject ^= %str( ) ) %then %do;
+86                         "(DEBUG)  &subject" /
+87             %end;
+88                         "(DEBUG)" ;
+89
+90                     call missing(str) ;
+91                 end;
+92
+93                 if not missing(value) then
+94                     str_raw = "(DEBUG)  " || catx( " = ", upcase(name), value );
+95                 else
+96                     str_raw = "(DEBUG)  " || catx( " = ", upcase(name), "[no value]" );
+97
+98                 if ( length(strip(str_raw)) <= max_length ) then
+99                     str = substr( strip(str_raw), 1, min( length(strip(str_raw)), max_length ) );
+100                else
+101                    str = catx( " ", substr( strip(str_raw), 1, min( length(strip(str_raw)), max_length - 6 ) ), "[...]" );
+102
+103                put str;
+104
+105                if ( eof ) then do ;
+106                    str = substr( catx( "  ", "(DEBUG) ---", "End of debug details", repeat( "-", 200) ), 1, max_length);
+107
+108                    put "(DEBUG)" /
+109                        str /
+110                        " " / ".";
+111
+112                    call missing(str) ;
+113                end;
+114
+115            run;
+116
+117
+118
+119            %* ---  macro exit point  --- ;
+120            %macro_exit:
+121
+122        %mend;
+123        /* -----------------------------------------------------------------------
+124        Macro   :    cxlib_throw
+125        Version :    $version$
+126        Author  :    Magnus Mengelbier, Limelogic AB
+127        Project :    https://github.com/limelogic/cxlibsas
+128        -----------------------------------------------------------------------
+129        Description
+130
+131        Utility macro within error management to "throw" or trigger an error.
+132
+133        The current implementation relies on SAS standard error management
+134        using SYSCC and SYSMSG
+135
+136        SYSCC and SYSMSG will only be updated if no prior warning or error
+137        condition exists as not to step on a previous error.
+138
+139        -----------------------------------------------------------------------
+140        Parameters
+141
+142        code
+143            Numeric error code that is greater than 8
+144
+145        message
+146            Message string to describe the error
+147
+148        -----------------------------------------------------------------------
+149        License
+150
+151        GNU Public License v3
+152        ----------------------------------------------------------------------- */
+153
+154
+155        %macro cxlib_throw( message = , code = &syscc );
+156
+157
+158            %global CXLIB_OPTIONS ;
+159
+160            %local tfthrow_code
+161                   tfthrow_severity
+162                   tfthrow_message
+163                   tfthrow_calling
+164            ;
+165
+166
+167            %* ---  debug header  --- ;
+168            %if ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) > 0 ) %then %do;
+169
+170                %put %str(NO)TE:  Macro cxlib_throw ;
+171                %put %str(NO)TE:  Version $version$ ;
+172
+173            %end;
+174
+175
+176            %* ---  identify calling macro  --- ;
+177            %if ( %eval( %sysmexecdepth - 1 ) > 0 ) %then %do;
+178                %let tfthrow_calling = %sysmexecname( %eval( %sysmexecdepth - 1 ) ) ;
+179            %end; %else %do;
+180                %let tfthrow_calling = program;
+181            %end;
+182
+183
+184            %* ---  establish status code  --- ;
+185            %if ( &code ^= %str( ) ) %then %do;
+186                %* if we are provided a code ... use that ;
+187
+188                %let tfthrow_code = &code;
+189
+190            %end; %else %do;
+191                %* if we are not provided a code ... look at SYSCC ;
+192
+193                %if ( &syscc ^= 0 ) %then %do;
+194                    %let tfthrow_code = &syscc;
+195                %end; %else %do;
+196                    %*  some default code if SYSCC = 0 ;
+197                    %let tfthrow_code = 1024;
+198                %end;
+199
+200            %end;
+201
+202
+203            %*  use SAS convention with SYSCC ... 8 or less it is a w.a.r.n.i.n.g  ;
+204            %if ( &tfthrow_code <= 8 ) %then %do;
+205                %let tfthrow_severity = %str(Wa)rning;
+206            %end; %else %do;
+207                %let tfthrow_severity = %str(Er)ror;
+208            %end;
+209
+210
+211            %* ---  the status code  --- ;
+212            %if ( %str(&message) ^= %str() ) %then %do;
+213                %let tfthrow_message = &message;
+214            %end; %else %do;
+215                %let tfthrow_message = &tfthrow_severity occurred in macro &tfthrow_calling;
+216            %end;
+217
+218
+219
+220            %* ---  update SYSCC and SYSMSG  --- ;
+221            %if ( &syscc = 0 ) %then %do;
+222                %let syscc = &tfthrow_code ;
+223                %let sysmsg = &tfthrow_message ;
+224            %end;
+225
+226
+227            %* ---  main log entry ;
+228            %put %upcase(&tfthrow_severity): &tfthrow_message (CODE=&tfthrow_code);
+229
+230            %* ---  add information about the calling macro  --- ;
+231            %if ( %str(&message) ^= %str() ) %then %do;
+232                %* -- avoid duplicating information in the log ;
+233                %put %upcase(&tfthrow_severity): Thrown by macro &tfthrow_calling ;
+234            %end;
+235
+236
+237        %mend;
+238        /* -----------------------------------------------------------------------
+239        Macro   :    cxlib_attribute_set
+240        Version :    $version$
+241        Author  :    Magnus Mengelbier, Limelogic AB
+242        Project :    https://github.com/limelogic/cxlibsas
+243        -----------------------------------------------------------------------
+244        Description
+245
+246        Utility macro to create/update a cxLib attribute value
+247
+248        -----------------------------------------------------------------------
+249        Parameters
+250
+251        name
+252            Attribute name/reference
+253
+254        value
+255            Attribute value
+256
+257
+258        -----------------------------------------------------------------------
+259        License
+260
+261        GNU Public License v3
+262        ----------------------------------------------------------------------- */
+263
+264
+265        %macro cxlib_attribute_set( name = , value = );
+266
+267            %global CXLIB_OPTIONS ;
+268
+269            %local cxattr_sighup ;
+270
+271            %* ---  debug header  --- ;
+272            %if ( %sysmexecdepth = 1 ) or ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) > 0 ) %then %do;
+273
+274                %put %str(NO)TE:  Macro cxlib_attribute_set ;
+275                %put %str(NO)TE:  Version $version$ ;
+276
+277                %cxlib_debug_details( subject = Macro parameters, select = name value, print = N );
+278            %end;
+279
+280
+281            %* ---  verify attribute store exists  --- ;
+282
+283            %if ( %sysfunc(exist( _cxlib_.attr )) = 0 ) %then %do;
+284
+285                %cxlib_throw( message = The attribute data set does not exist, code = 10021 );
+286                %goto macro_exit ;
+287
+288            %end;
+289
+290            %* ---  end of verify attribute store exists  --- ;
+291
+292
+293
+294            %* ---  get parameters in data set format  --- ;
+295
+296            %let cxattr_sighup = 0 ;
+297
+298            data _cxwrk_.cxattr_inputs;
+299
+300                length name $ 256 value $ 1024 ;
+301
+302                name = lowcase( strip(symget( 'name' )) );
+303                value = strip(symget( 'value' ))  ;
+304
+305                *  simple check that name is characters, digits and specials ._/ ;
+306                if not missing(compress( name, "._/", "ad")) then do;
+307                    call symput( 'cxattr_sighup', '1' );
+308                    stop;
+309                end;
+310
+311                output;
+312            run;
+313
+314            %if ( &syscc > 0 ) %then %do;
+315
+316                %cxlib_throw( message = Could not read attribute macro inputs );
+317                %goto macro_exit ;
+318
+319            %end;
+320
+321            %if ( &cxattr_sighup = 1 ) %then %do;
+322                %*  attribute name invalid ;
+323
+324                %cxlib_throw( message = The attribute name is not valid, code = 10024);
+325                %goto macro_exit ;
+326
+327            %end;
+328
+329
+330
+331            %* ---  update attribute store  --- ;
+332            proc sql noprint;
+333
+334                delete from _cxlib_.attr
+335                    where lowcase(strip(name)) in ( select distinct name from _cxwrk_.cxattr_inputs )
+336                ;
+337
+338                insert into _cxlib_.attr (name, value)
+339                    select name, value from _cxwrk_.cxattr_inputs
+340                ;
+341
+342            quit;
+343
+344
+345            %if ( &syscc > 0 ) %then %do;
+346
+347                %cxlib_throw( message = Could not update attribute );
+348                %goto macro_exit ;
+349
+350            %end;
+351
+352
+353
+354
+355            %* ---  macro exit point  --- ;
+356            %macro_exit:
+357
+358
+359            %if ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) = 0 ) and
+360                ( %sysfunc(libref(_CXWRK_)) = 0 ) %then %do;
+361
+362                proc datasets  library = _cxwrk_  nolist nodetails ;
+363                    delete cxattr_: ;  run;
+364                quit;
+365
+366            %end;
+367
+368
+369        %mend;
+370        /* -----------------------------------------------------------------------
+371        Macro   :    cxlib_attribute
+372        Version :    $version$
+373        Author  :    Magnus Mengelbier, Limelogic AB
+374        Project :    https://github.com/limelogic/cxlibsas
+375        -----------------------------------------------------------------------
+376        Description
+377
+378        Utility macro to get the value for a cxLib attribute
+379
+380        -----------------------------------------------------------------------
+381        Parameters
+382
+383        name
+384            Attribute name/reference
+385
+386        return
+387            Macro variable to assign return value to
+388
+389
+390        -----------------------------------------------------------------------
+391        License
+392
+393        GNU Public License v3
+394        ----------------------------------------------------------------------- */
+395
+396
+397        %macro cxlib_attribute( name = , return = );
+398
+399            %global CXLIB_OPTIONS ;
+400
+401
+402            %local cxattr_return_scope
+403                   cxattr_chkvar
+404            ;
+405
+406            %* ---  debug header  --- ;
+407            %if ( %sysmexecdepth = 1 ) or ( %sysfunc(indexw( %upcase(&CXLIB_OPTIONS), DEBUG, %str( ) )) > 0 ) %then %do;
+408
+409                %put %str(NO)TE:  Macro cxlib_attribute ;
+410                %put %str(NO)TE:  Version $version$ ;
+411
+412                %cxlib_debug_details( subject = Macro parameters, select = name return, print = N );
+413            %end;
+414
+415
+416            %* ---  verify attribute store exists  --- ;
+417
+418            %if ( %sysfunc(exist( _cxlib_.attr )) = 0 ) %then %do;
+419
+420                %cxlib_throw( message = The attribute data set does not exist, code = 10021 );
+421                %goto macro_exit ;
+422
+423            %end;
+424
+425            %* ---  end of verify attribute store exists  --- ;
+426
+427
+428            %* ---  validate return variable exists  --- ;
+429
+430            %let cxattr_return_scope = ;
+431
+432            %if ( %sysmexecdepth > 1 ) %then %do;
+433                %* ---  called from a macro  --- ;
+434
+435                %let cxattr_return_scope = %sysmexecname( %eval( %sysmexecdepth - 1 ) ) ;
+436
+437                proc sql noprint;
+438                    select distinct name into :cxattr_chkvar separated by " "
+439                        from dictionary.macros
+440                        where strip(scope) = strip("&cxattr_return_scope") and
+441                              upcase(strip(name)) = upcase(strip("&return"))
+442                    ;
+443                quit;
+444
+445                %if ( &sqlobs ^= 1 ) %then %do;
+446
+447                    %cxlib_throw( message = The specified return variable does not exist, code = 10021 );
+448                    %goto macro_exit ;
+449
+450                %end;
+451
+452            %end;
+453
+454            %* ---  end of validate return variable exists  --- ;
+455
+456
+457            %* ---  assign return variable  --- ;
+458
+459            data _null_ ;
+460                set _cxlib_.attr end = eof ;
+461
+462                length return_value $ 2048 ;
+463
+464                *  initialize as an empty string value ;
+465                if ( _n_ = 1 ) then
+466                    call missing( return_value );
+467
+468                *  only use the first value found ;
+469                if not missing( return_value ) then
+470                    return;
+471
+472                *  on match ... pick up the value ;
+473                if ( strip(lowcase(name)) = strip(lowcase(symget( 'name' ))) ) then
+474                    return_value = strip(value);
+475
+476                *  assign the value ... we do this at the end to capture empty string as a return ;
+477                if eof then do;
+478
+479                    if missing(symget('cxattr_return_scope')) then
+480                        call symputx( symget('return'), return_value, 'G' );
+481                    else
+482                        call symputx( symget('return'), return_value, 'F' );
+483
+484                end;
+485
+486            run;
+487
+488            %if ( &syscc ^= 0 ) %then %do;
+489
+490                %cxlib_throw( message = Failed to retrieve value for attribute with specified name );
+491                %goto macro_exit ;
+492
+493            %end;
+494
+495
+496            %* ---  end of assign return variable  --- ;
+497
+498
+499            %* ---  macro exit point  --- ;
+500            %macro_exit:
+501
+502
+503        %mend;
+504
+505        %cxlib_attribute_set( name = study/id, value = ABC-001 );
+NOTE:  Macro cxlib_attribute_set
+NOTE:  Version $version$
+
+NOTE: The data set _CXWRK_.CXATTR_INPUTS has 1 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: 0 row(s) deleted from _cxlib_.attr.
+NOTE: 1 row(s) inserted into _cxlib_.attr.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.03 seconds
+      cpu time            0.03 seconds
+      
+
+NOTE: Deleting _CXWRK_.CXATTR_INPUTS (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+506        %cxlib_attribute_set( name = study/phase, value = II );
+NOTE:  Macro cxlib_attribute_set
+NOTE:  Version $version$
+
+NOTE: The data set _CXWRK_.CXATTR_INPUTS has 1 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: 0 row(s) deleted from _cxlib_.attr.
+NOTE: 1 row(s) inserted into _cxlib_.attr.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+NOTE: Deleting _CXWRK_.CXATTR_INPUTS (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+507        %cxlib_attribute_set( name = study/id, value = ABC-002 );
+NOTE:  Macro cxlib_attribute_set
+NOTE:  Version $version$
+
+NOTE: The data set _CXWRK_.CXATTR_INPUTS has 1 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: 1 row(s) deleted from _cxlib_.attr.
+NOTE: 1 row(s) inserted into _cxlib_.attr.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+NOTE: Deleting _CXWRK_.CXATTR_INPUTS (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+508
+509        proc print data=_cxlib_.attr; run;
+
+NOTE: There were 2 observations read from the data set _CXLIB_.ATTR.
+NOTE: PROCEDURE PRINT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+510
+511        %global rv;
+512        %cxlib_attribute( name = study/id, return = rv );
+NOTE:  Macro cxlib_attribute
+NOTE:  Version $version$
+
+NOTE: There were 2 observations read from the data set _CXLIB_.ATTR.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+513        %put RV=&rv;
+RV=ABC-002
