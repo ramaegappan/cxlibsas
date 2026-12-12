@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_macro_cxlib_options",
+  "source_file": "macros/cxlib_options.sas",
+  "source_blob_sha": "eea5693ec169b2c3342d6ead20c83f0120f893dd",
+  "source_commit": "9ff46a177ca4af85bd4473c068e6e4a13400d5d7",
+  "notes": "cxlib_options macro called from open code with a preset option list (enable VERBOSE and STRICT, disable TRACE); script.sas is the macro definition unchanged plus a 4-line caller"
+}

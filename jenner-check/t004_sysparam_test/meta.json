@@ -1,0 +1,7 @@
+{
+  "bundle": "t004_sysparam_test",
+  "source_file": "sas_sysparam_test.sas",
+  "source_blob_sha": "517ce0790a56235d76223d78b71e0c53282b6a7a",
+  "source_commit": "9ff46a177ca4af85bd4473c068e6e4a13400d5d7",
+  "notes": "sas_sysparam_test.sas byte-identical; autoexec supplies the SYSPARM string from the script header example and a stand-in for the in-house ODS style CUSTOM"
+}

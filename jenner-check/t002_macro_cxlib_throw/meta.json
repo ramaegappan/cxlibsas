@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_macro_cxlib_throw",
+  "source_file": "macros/cxlib_throw.sas",
+  "source_blob_sha": "947c591c4a8de12237f019623b982b26b6273dbc",
+  "source_commit": "9ff46a177ca4af85bd4473c068e6e4a13400d5d7",
+  "notes": "cxlib_throw macro called from a small wrapper macro with code=4, exercising the warning severity path and SYSCC/SYSMSG update; macro definition unchanged, plus caller"
+}

@@ -1,0 +1,20 @@
+{
+  "_captured_at": "2026-12-12T15:16:41.789981Z",
+  "_captured_run_id": "r_170f047000a84bc18ad7cd144f89dbd0",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: Table _CXLIB_.ATTR created with 2 columns.",
+    "NOTE: PROCEDURE SQL used (Total process time):",
+    "NOTE:  Macro cxlib_attribute_set",
+    "RV=ABC-002"
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}
